@@ -50,7 +50,36 @@ export function initParallax() {
   update();
 }
 
+// --- Hero background video ---------------------------------------------------
+// The autoplay attribute does most of the work. This covers the cases where iOS
+// still refuses: Low Power Mode blocks autoplay until a user gesture, and
+// Safari pauses the video when the tab is backgrounded and doesn't resume it.
+export function initHeroVideo() {
+  const v = $('[data-hero-video]');
+  if (!v || reduced) return;
+  v.muted = true;
+  v.defaultMuted = true;
+  v.playsInline = true;
+
+  const gestures = ['touchstart', 'pointerdown', 'scroll', 'keydown'];
+  const removeGestures = () => gestures.forEach((g) => window.removeEventListener(g, onGesture));
+  const tryPlay = () => {
+    if (!v.paused) return Promise.resolve();
+    return v.play().then(removeGestures).catch(() => {
+      // Blocked (e.g. Low Power Mode): start on the first interaction instead.
+      gestures.forEach((g) => window.addEventListener(g, onGesture, { passive: true }));
+    });
+  };
+  function onGesture() { removeGestures(); tryPlay(); }
+
+  if (v.readyState >= 2) tryPlay();
+  else v.addEventListener('loadeddata', tryPlay, { once: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tryPlay(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) tryPlay(); });
+}
+
 export function initAnimations() {
   initReveal();
   initParallax();
+  initHeroVideo();
 }

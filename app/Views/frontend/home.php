@@ -26,12 +26,16 @@ $trust = [
 <!-- ============================ HERO (§8) ============================ -->
 <section class="relative overflow-hidden bg-ink text-bg" style="min-height:clamp(560px,80vh,860px)">
     <div class="absolute inset-0">
-        <video class="w-full h-full object-cover scale-105" data-parallax="0.12"
-               autoplay muted loop playsinline preload="auto"
-               poster="<?= base_url('assets/video/hero-poster.jpg') ?>"
+        <?php $heroV = static fn (string $f): string => base_url('assets/video/' . $f) . '?v=' . (@filemtime(FCPATH . 'assets/video/' . $f) ?: 1); ?>
+        <!-- iOS autoplay needs muted + playsinline; MP4 (H.264) first so Safari never
+             picks the VP9 WebM, which it may refuse to autoplay. -->
+        <video class="hero-video w-full h-full object-cover scale-105 pointer-events-none" data-parallax="0.12" data-hero-video
+               autoplay muted loop playsinline webkit-playsinline preload="auto"
+               disablepictureinpicture disableremoteplayback
+               poster="<?= $heroV('hero-poster.jpg') ?>"
                aria-label="A handcrafted teak wooden swing in a warm, light-filled Indian living room">
-            <source src="<?= base_url('assets/video/hero.webm') ?>" type="video/webm" media="(prefers-reduced-motion: no-preference)">
-            <source src="<?= base_url('assets/video/hero.mp4') ?>" type="video/mp4" media="(prefers-reduced-motion: no-preference)">
+            <source src="<?= $heroV('hero.mp4') ?>" type="video/mp4" media="(prefers-reduced-motion: no-preference)">
+            <source src="<?= $heroV('hero.webm') ?>" type="video/webm" media="(prefers-reduced-motion: no-preference)">
         </video>
         <div class="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/20 to-transparent"></div>
         <!-- Left-side shade so the copy stays readable over bright frames of the video -->

@@ -190,3 +190,15 @@
   .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
   .bottom-safe { bottom: env(safe-area-inset-bottom); }
 }
+
+/* Hero background video: never show iOS Safari's native play overlay. If
+   autoplay is blocked (Low Power Mode) the poster shows until animations.js
+   starts the video on the first touch/scroll. */
+.hero-video::-webkit-media-controls,
+.hero-video::-webkit-media-controls-panel,
+.hero-video::-webkit-media-controls-overlay-play-button,
+.hero-video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+  opacity: 0 !important;
+}

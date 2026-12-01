@@ -39,7 +39,7 @@ $schema     = $schema ?? null; // JSON-LD array or string
     <link rel="icon" href="<?= base_url('favicon.ico') ?>" sizes="32x32">
     <link rel="icon" href="<?= base_url('favicon-128.png') ?>" type="image/png" sizes="128x128">
     <link rel="apple-touch-icon" href="<?= base_url('favicon-128.png') ?>">
-    <link rel="stylesheet" href="<?= base_url('assets/css/app.css') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/app.css') ?>?v=<?= @filemtime(FCPATH . 'assets/css/app.css') ?: 1 ?>">
 
     <?php if ($schema): ?>
         <script type="application/ld+json"><?= is_string($schema) ? $schema : json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>

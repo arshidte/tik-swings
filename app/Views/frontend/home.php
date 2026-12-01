@@ -34,10 +34,14 @@ $trust = [
             <source src="<?= base_url('assets/video/hero.mp4') ?>" type="video/mp4" media="(prefers-reduced-motion: no-preference)">
         </video>
         <div class="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/20 to-transparent"></div>
+        <!-- Left-side shade so the copy stays readable over bright frames of the video -->
+        <div class="absolute inset-0 bg-gradient-to-r from-ink/50 via-ink/20 to-transparent"></div>
     </div>
     <div class="relative container-page flex items-end" style="min-height:clamp(560px,80vh,860px)">
         <div class="max-w-2xl pb-16 sm:pb-24">
-            <p class="eyebrow text-wood-light animate-fade-in">Handcrafted wooden swings</p>
+            <p class="eyebrow text-bg flex items-center gap-3 [text-shadow:0_1px_10px_rgb(0_0_0/0.55)] animate-fade-in">
+                <span class="w-8 h-0.5 bg-wood rounded-full shrink-0" aria-hidden="true"></span>Handcrafted wooden swings
+            </p>
             <h1 class="mt-4 font-display text-bg text-[clamp(2.75rem,7vw,5.5rem)] leading-[1.02] tracking-tight animate-fade-up">
                 <?= esc(setting('hero_headline', 'Make Room for Moments.')) ?>
             </h1>

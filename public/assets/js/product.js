@@ -9,18 +9,50 @@ if (root) {
   let currentVariant = parseInt(root.dataset.defaultVariant, 10) || null;
 
   // ---------- Gallery ----------
-  const mainImg = $('[data-gallery-image]');
-  $$('[data-gallery-thumb]').forEach((thumb) => {
-    thumb.addEventListener('click', () => {
-      mainImg.src = thumb.dataset.image;
-      mainImg.alt = thumb.dataset.alt || '';
-      $$('[data-gallery-thumb]').forEach((t) => {
-        t.classList.toggle('ring-wood', t === thumb);
-        t.classList.toggle('ring-transparent', t !== thumb);
-        t.setAttribute('aria-selected', t === thumb ? 'true' : 'false');
-      });
+  // Swipe is native CSS scroll-snap on the track; JS only syncs the dots and
+  // thumbnails to the visible slide and scrolls to a slide on click.
+  const track = $('[data-gallery-track]');
+  const slides = $$('[data-gallery-slide]');
+  const slideImgs = $$('[data-gallery-image]');
+  const dots = $$('[data-gallery-dot]');
+  const thumbs = $$('[data-gallery-thumb]');
+  let activeSlide = 0;
+  const mainImg = () => slideImgs[activeSlide] || slideImgs[0];
+
+  const setActive = (i) => {
+    activeSlide = i;
+    dots.forEach((d, j) => {
+      const on = j === i;
+      d.classList.toggle('w-5', on); d.classList.toggle('bg-wood', on);
+      d.classList.toggle('w-2', !on); d.classList.toggle('bg-line', !on);
+      d.setAttribute('aria-current', on ? 'true' : 'false');
     });
-  });
+    thumbs.forEach((t, j) => {
+      const on = j === i;
+      t.classList.toggle('ring-wood', on);
+      t.classList.toggle('ring-transparent', !on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  };
+  const goTo = (i, smooth = true) => {
+    if (!track || !slides[i]) return;
+    track.scrollTo({ left: i * track.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+    setActive(i);
+  };
+  if (track && slides.length > 1) {
+    let raf = 0;
+    track.addEventListener('scroll', () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const i = Math.round(track.scrollLeft / track.clientWidth);
+        if (i !== activeSlide && slides[i]) setActive(i);
+      });
+    }, { passive: true });
+    // Keep the current slide in place when the viewport (and slide width) changes.
+    window.addEventListener('resize', () => goTo(activeSlide, false));
+  }
+  dots.forEach((d) => d.addEventListener('click', () => goTo(parseInt(d.dataset.galleryDot, 10))));
+  thumbs.forEach((t) => t.addEventListener('click', () => goTo(parseInt(t.dataset.galleryThumb, 10))));
 
   // Lightbox / fullscreen — supports product images, and customer photos + videos.
   const lb = $('[data-lightbox]');
@@ -41,13 +73,19 @@ if (root) {
     if (lbCaption) { lbCaption.textContent = caption; lbCaption.classList.toggle('hidden', !caption); }
     showLb();
   };
-  const openLb = () => openImageLb(mainImg.src, mainImg.alt);
+  const openLb = () => openImageLb(mainImg().src, mainImg().alt);
   const closeLb = () => {
     lb.classList.add('hidden'); lb.classList.remove('flex'); document.body.style.overflow = '';
     if (lbVideo) { lbVideo.pause(); }
   };
   $('[data-gallery-zoom]')?.addEventListener('click', openLb);
-  mainImg?.addEventListener('click', openLb);
+  // Tapping a slide opens fullscreen, but a swipe/drag across it must not.
+  let downX = null;
+  track?.addEventListener('pointerdown', (e) => { downX = e.clientX; });
+  slideImgs.forEach((img) => img.addEventListener('click', (e) => {
+    if (downX !== null && Math.abs(e.clientX - downX) > 10) return;
+    openLb();
+  }));
   $('[data-lightbox-close]')?.addEventListener('click', closeLb);
   lb?.addEventListener('click', (e) => { if (e.target === lb) closeLb(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lb.classList.contains('hidden')) closeLb(); });
@@ -263,7 +301,12 @@ if (root) {
         if (cmp) cmp.textContent = d.compare_display || '';
         const sku = $('[data-sku]');
         if (sku) sku.textContent = 'SKU: ' + d.sku;
-        if (d.image && mainImg) mainImg.src = d.image;
+        if (d.image && slideImgs.length) {
+          // Jump to the variant's image if it is already a slide, else swap it into the first slide.
+          const match = slideImgs.findIndex((img) => img.src === d.image || img.src.endsWith(d.image));
+          if (match >= 0) goTo(match);
+          else { slideImgs[0].src = d.image; goTo(0); }
+        }
       } else {
         mainInStock = false;
         unavailableText = 'Unavailable';

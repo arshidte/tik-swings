@@ -67,24 +67,42 @@ $richAccordions = ['Description', 'Craftsmanship', 'Returns', 'Care Instructions
         <div class="lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:self-start">
             <div class="flex flex-col-reverse sm:flex-row-reverse lg:flex-row-reverse gap-3">
                 <!-- Main image -->
-                <div class="flex-1 relative">
+                <div class="flex-1 min-w-0 relative">
                     <div class="relative rounded-lg overflow-hidden bg-sand" data-gallery-main>
-                        <img src="<?= esc(product_image($images[0]['image']), 'attr') ?>" alt="<?= esc($images[0]['alt_text'] ?: $p['name'], 'attr') ?>"
-                             fetchpriority="high"
-                             class="w-full h-auto block cursor-zoom-in" data-gallery-image>
+                        <!-- Swipeable track: native scroll-snap, one slide per image -->
+                        <div class="flex items-center overflow-x-auto snap-x snap-mandatory no-scrollbar overscroll-x-contain" data-gallery-track
+                             aria-roledescription="carousel" aria-label="Product images">
+                            <?php foreach ($images as $i => $img): ?>
+                                <div class="w-full shrink-0 snap-center snap-always" data-gallery-slide
+                                     role="group" aria-roledescription="slide" aria-label="<?= $i + 1 ?> of <?= count($images) ?>">
+                                    <img src="<?= esc(product_image($img['image']), 'attr') ?>" alt="<?= esc($img['alt_text'] ?: $p['name'], 'attr') ?>"
+                                         <?= $i === 0 ? 'fetchpriority="high"' : 'loading="lazy"' ?> draggable="false"
+                                         class="w-full h-auto block cursor-zoom-in select-none" data-gallery-image>
+                                </div>
+                            <?php endforeach ?>
+                        </div>
                         <?php if ($discount > 0): ?><span class="badge-sale absolute top-4 left-4">-<?= $discount ?>%</span><?php endif ?>
                         <button type="button" class="absolute bottom-4 right-4 w-10 h-10 rounded-full bg-bg/90 backdrop-blur flex items-center justify-center shadow-soft hover:bg-white" data-gallery-zoom aria-label="View full screen">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                         </button>
                     </div>
+                    <!-- Dots (mobile/tablet; desktop uses the thumbnails) -->
+                    <?php if (count($images) > 1): ?>
+                    <div class="lg:hidden flex justify-center items-center gap-2 mt-3" data-gallery-dots>
+                        <?php foreach ($images as $i => $img): ?>
+                            <button type="button" class="h-2 rounded-full transition-all duration-300 <?= $i === 0 ? 'w-5 bg-wood' : 'w-2 bg-line' ?>"
+                                    data-gallery-dot="<?= $i ?>" aria-label="Show image <?= $i + 1 ?>" aria-current="<?= $i === 0 ? 'true' : 'false' ?>"></button>
+                        <?php endforeach ?>
+                    </div>
+                    <?php endif ?>
                 </div>
-                <!-- Thumbnails -->
+                <!-- Thumbnails (desktop only) -->
                 <?php if (count($images) > 1): ?>
-                <div class="flex sm:flex-col gap-3 overflow-auto no-scrollbar" role="tablist" aria-label="Product images">
+                <div class="hidden lg:flex lg:flex-col gap-3 overflow-auto no-scrollbar" role="tablist" aria-label="Product images">
                     <?php foreach ($images as $i => $img): ?>
                         <button type="button" role="tab" aria-selected="<?= $i === 0 ? 'true' : 'false' ?>"
                                 class="shrink-0 w-16 h-16 sm:w-20 sm:h-20 rounded-md overflow-hidden bg-sand ring-2 transition <?= $i === 0 ? 'ring-wood' : 'ring-transparent hover:ring-line' ?>"
-                                data-gallery-thumb data-image="<?= esc(product_image($img['image']), 'attr') ?>" data-alt="<?= esc($img['alt_text'] ?: $p['name'], 'attr') ?>">
+                                data-gallery-thumb="<?= $i ?>" data-image="<?= esc(product_image($img['image']), 'attr') ?>" data-alt="<?= esc($img['alt_text'] ?: $p['name'], 'attr') ?>">
                             <img src="<?= esc(product_image($img['image']), 'attr') ?>" alt="" width="80" height="80" loading="lazy" class="w-full h-full object-cover">
                         </button>
                     <?php endforeach ?>
@@ -382,5 +400,5 @@ $richAccordions = ['Description', 'Craftsmanship', 'Returns', 'Care Instructions
 <?= $this->endSection() ?>
 
 <?= $this->section('scripts') ?>
-<script type="module" src="<?= base_url('assets/js/product.js') ?>?v=2"></script>
+<script type="module" src="<?= base_url('assets/js/product.js') ?>?v=<?= @filemtime(FCPATH . 'assets/js/product.js') ?: 1 ?>"></script>
 <?= $this->endSection() ?>

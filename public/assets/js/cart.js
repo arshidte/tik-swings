@@ -27,7 +27,7 @@ function itemRow(it) {
       <div class="flex items-center justify-between mt-2">
         <div class="inline-flex items-center border border-line rounded-md" data-qty>
           <button type="button" class="w-8 h-8 flex items-center justify-center text-muted hover:text-ink" data-qty-dec aria-label="Decrease quantity">–</button>
-          <span class="w-8 text-center text-sm tabular-nums" data-qty-val="${qty}</span>
+          <span class="w-8 text-center text-sm tabular-nums" data-qty-val>${qty}</span>
           <button type="button" class="w-8 h-8 flex items-center justify-center text-muted hover:text-ink" data-qty-inc aria-label="Increase quantity">+</button>
         </div>
         <span class="font-medium tabular-nums text-sm">${money(it.line_total)}</span>
@@ -99,11 +99,17 @@ function render(data) {
   if (sub) sub.textContent = money(data.subtotal);
 }
 
-function showAdded(message) {
+// limited: the quantity was lowered to the stock left, so show it as a
+// notice rather than a plain success.
+function showAdded(message, limited = false) {
   const banner = $('[data-cart-added]');
   if (!banner) return;
   const text = $('[data-cart-added-text]', banner);
   if (text) text.textContent = message || 'Added to your cart';
+  banner.classList.toggle('bg-success/10', !limited);
+  banner.classList.toggle('text-success', !limited);
+  banner.classList.toggle('bg-sand', limited);
+  banner.classList.toggle('text-wood-dark', limited);
   banner.classList.remove('hidden');
   banner.classList.add('flex');
 }
@@ -160,9 +166,12 @@ export async function addToCart({ productId, variantId = null, quantity = 1, opt
   render(res.data);
   const wrap = $('[data-cart-items]');
   if (wrap) wrap.dataset.loaded = '1';
+  const limited = !!(res.data && res.data.limited);
   if (openDrawer) {
-    showAdded(res.message);
+    showAdded(res.message, limited);
     window.SG.openCart && window.SG.openCart();
+  } else if (limited) {
+    toast(res.message, 'info', 6000);
   }
   return res;
 }
@@ -195,7 +204,8 @@ export function bindSuggestions(container, { openDrawer = true, onAdded = null }
     });
     if (res.success) {
       hideAdded();
-      toast('Added to your cart.');
+      if (res.data && res.data.limited) toast(res.message, 'info', 6000);
+      else toast('Added to your cart.');
       onAdded && onAdded(res);
     }
   });
@@ -203,8 +213,10 @@ export function bindSuggestions(container, { openDrawer = true, onAdded = null }
 
 async function updateQty(itemId, quantity) {
   const res = await postJSON('cart/update', { item_id: itemId, quantity });
-  if (res.success) render(res.data);
-  else toast(res.message || 'Could not update cart.', 'error');
+  if (res.success) {
+    render(res.data);
+    if (res.message) toast(res.message, 'info', 6000); // quantity limited to stock
+  } else toast(res.message || 'Could not update cart.', 'error');
 }
 
 async function removeItem(itemId) {

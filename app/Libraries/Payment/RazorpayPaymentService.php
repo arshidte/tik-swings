@@ -149,6 +149,78 @@ class RazorpayPaymentService implements PaymentServiceInterface
         return null;
     }
 
+    /**
+     * Refund a payment in full (POST /v1/payments/{id}/refund).
+     *
+     * Safe to repeat: a payment that is already fully refunded at Razorpay
+     * (e.g. refunded by hand in the dashboard) returns its existing refund
+     * instead of failing, so the order can still be marked refunded here.
+     *
+     * @return array{id: string, amount: int, status: string}
+     *
+     * @throws \RuntimeException when the refund can't be made; nothing was refunded then.
+     */
+    public function refund(string $paymentId, string $receipt = ''): array
+    {
+        if (! $this->isConfigured() || $paymentId === '') {
+            throw new \RuntimeException('Razorpay is not configured, so the payment could not be refunded.');
+        }
+
+        $remote = $this->fetchPayment($paymentId);
+        if (! $remote) {
+            throw new \RuntimeException('Razorpay could not find payment ' . $paymentId . ', or could not be reached. Check the payment in the Razorpay dashboard and try again.');
+        }
+        $amount   = (int) ($remote['amount'] ?? 0);
+        $refunded = (int) ($remote['amount_refunded'] ?? 0);
+
+        if ($amount > 0 && $refunded >= $amount) {
+            return ['id' => $this->latestRefundId($paymentId) ?? 'already-refunded', 'amount' => $refunded, 'status' => 'processed'];
+        }
+        if (($remote['status'] ?? '') !== 'captured') {
+            throw new \RuntimeException('Payment ' . $paymentId . ' is "' . ($remote['status'] ?? 'unknown')
+                . '" at Razorpay, not captured, so it can’t be refunded yet. An uncaptured payment is released back to the customer by Razorpay automatically.');
+        }
+
+        $body = ['amount' => $amount - $refunded, 'speed' => 'normal'];
+        if ($receipt !== '') {
+            $body['receipt'] = substr($receipt, 0, 40);
+        }
+
+        $response = $this->client()->post('payments/' . rawurlencode($paymentId) . '/refund', [
+            'auth' => [$this->keyId, $this->keySecret],
+            'json' => $body,
+        ]);
+        $status = $response->getStatusCode();
+        $data   = json_decode((string) $response->getBody(), true) ?: [];
+
+        if ($status < 200 || $status >= 300 || empty($data['id'])) {
+            $reason = $data['error']['description'] ?? ('HTTP ' . $status);
+            log_message('error', 'Razorpay refund failed for {p}: {r}', ['p' => $paymentId, 'r' => $reason]);
+            throw new \RuntimeException('Razorpay refused the refund: ' . $reason);
+        }
+
+        return ['id' => (string) $data['id'], 'amount' => (int) ($data['amount'] ?? $body['amount']), 'status' => (string) ($data['status'] ?? 'pending')];
+    }
+
+    private function latestRefundId(string $paymentId): ?string
+    {
+        $response = $this->client()->get('payments/' . rawurlencode($paymentId) . '/refunds', [
+            'auth' => [$this->keyId, $this->keySecret],
+        ]);
+        $data = json_decode((string) $response->getBody(), true) ?: [];
+
+        return $data['items'][0]['id'] ?? null;
+    }
+
+    private function client(): \CodeIgniter\HTTP\CURLRequest
+    {
+        return \Config\Services::curlrequest([
+            'baseURI'     => 'https://api.razorpay.com/v1/',
+            'http_errors' => false,
+            'timeout'     => 20,
+        ], null, null, false);
+    }
+
     public function isOnline(): bool
     {
         return true;

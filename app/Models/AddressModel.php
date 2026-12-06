@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\SmsService;
 use CodeIgniter\Model;
 
 class AddressModel extends Model
@@ -18,7 +19,7 @@ class AddressModel extends Model
     protected $useTimestamps = true;
     protected $validationRules = [
         'full_name' => 'required|max_length[120]',
-        'phone'     => 'required|min_length[10]|max_length[20]',
+        'phone'     => 'required|' . self::PHONE_RULE,
         'line1'     => 'required|max_length[190]',
         'city'      => 'required|max_length[80]',
         'state'     => 'required|max_length[80]',
@@ -26,7 +27,26 @@ class AddressModel extends Model
     ];
     protected $validationMessages = [
         'pincode' => ['regex_match' => self::PINCODE_MESSAGE],
+        'phone'   => ['regex_match' => self::PHONE_MESSAGE],
     ];
+
+    /**
+     * Indian mobile number: 10 digits starting 6–9 (run normalizePhone() first).
+     * The courier calls it and order SMS go to it, so letters or landlines are refused.
+     */
+    public const PHONE_RULE    = 'regex_match[/^[6-9][0-9]{9}$/]';
+    public const PHONE_MESSAGE = 'Enter a valid 10-digit mobile number.';
+
+    /**
+     * Accept "+91 98765 43210", "098765 43210" as typed; store "9876543210".
+     * Anything that isn't a valid mobile number comes back trimmed, so PHONE_RULE rejects it.
+     */
+    public static function normalizePhone(?string $phone): string
+    {
+        $raw = trim((string) $phone);
+
+        return SmsService::normalizePhone($raw) ?? $raw;
+    }
 
     /** Indian PIN code: six digits, not starting with 0 (run normalizePincode() first). */
     public const PINCODE_RULE    = 'required|regex_match[/^[1-9][0-9]{5}$/]';

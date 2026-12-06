@@ -56,6 +56,7 @@
                 <li><a href="<?= base_url('craftsmanship') ?>" class="text-bg/60 hover:text-bg transition-colors">The Craft</a></li>
 
                 <li><a href="<?= base_url('journal') ?>" class="text-bg/60 hover:text-bg transition-colors">Journal</a></li>
+                <li><a href="<?= base_url('track-order') ?>" class="text-bg/60 hover:text-bg transition-colors">Track Order</a></li>
                 <li><a href="<?= base_url('faq') ?>" class="text-bg/60 hover:text-bg transition-colors">FAQ</a></li>
                 <li><a href="<?= base_url('contact') ?>" class="text-bg/60 hover:text-bg transition-colors">Contact</a></li>
             </ul>

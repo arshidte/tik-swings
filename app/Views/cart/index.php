@@ -3,6 +3,7 @@
 <?= $this->section('content') ?>
 <div class="container-page py-10 sm:py-14" data-cart-page>
     <h1 class="text-h1 font-display mb-8">Your Cart</h1>
+    <?php if (session('error')): ?><div role="alert" class="rounded-md bg-danger/10 text-danger px-4 py-3 text-sm mb-6"><?= esc(session('error')) ?></div><?php endif ?>
 
     <?php if (empty($snapshot['items'])): ?>
         <div class="text-center py-20 border border-dashed border-line rounded-lg max-w-lg mx-auto">

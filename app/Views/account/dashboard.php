@@ -7,6 +7,7 @@
         <aside class="mb-8 lg:mb-0"><?= view('account/_nav', ['active' => $active]) ?></aside>
         <div class="space-y-8">
             <?php if (session('success')): ?><div class="rounded-md bg-success/10 text-success px-4 py-3 text-sm"><?= esc(session('success')) ?></div><?php endif ?>
+            <?php if (session('errors')): ?><div role="alert" class="rounded-md bg-danger/10 text-danger px-4 py-3 text-sm"><?= esc(implode(' ', (array) session('errors'))) ?></div><?php endif ?>
 
             <div>
                 <p class="text-muted">Welcome back,</p>

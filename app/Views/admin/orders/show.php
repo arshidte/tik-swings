@@ -63,6 +63,11 @@
                 <p class="text-sm text-muted">AWB/Tracking #: <?= esc($shipment['tracking_number']) ?></p>
                 <p class="text-sm text-muted">Mobile: <?= esc($shipment['mobile']) ?></p>
             <?php endif ?>
+            <?php if (! in_array($order['status'], \App\Services\OrderService::SHIPPABLE_STATUSES, true)): ?>
+                <p class="text-sm text-muted"><?= $order['status'] === 'pending'
+                    ? 'Courier details can be added once the order is confirmed.'
+                    : 'This order is ' . esc(strtolower(order_status_label($order['status']))) . ', so it can’t be shipped.' ?></p>
+            <?php else: ?>
             <form method="post" action="<?= base_url('admin/orders/shipment/' . $order['id']) ?>" class="space-y-3 mt-3">
                 <?= csrf_field() ?>
                 <select name="carrier" class="field-input">
@@ -72,8 +77,9 @@
                 </select>
                 <input name="tracking_number" class="field-input" placeholder="Tracking / AWB number" value="<?= esc($shipment['tracking_number'] ?? '') ?>" required>
                 <input name="mobile" class="field-input" placeholder="Mobile number" value="<?= esc($shipment['mobile'] ?? '') ?>" required>
-                <button class="btn-primary btn-block btn-sm"><?= $shipment ? 'Update' : 'Save & mark shipped' ?></button>
+                <button class="btn-primary btn-block btn-sm"><?= in_array($order['status'], ['confirmed', 'processing'], true) ? 'Save & mark shipped' : 'Update' ?></button>
             </form>
+            <?php endif ?>
         </div>
         <div class="bg-surface rounded-lg border border-line p-5">
             <h2 class="font-medium mb-3">Customer</h2>

@@ -14,13 +14,12 @@ if (! function_exists('price')) {
         $amount   = (float) $amount;
         $rounded  = round($amount);
         $isWhole  = abs($amount - $rounded) < 0.005;
-        $number   = $isWhole
-            ? number_format($rounded, 0)
-            : number_format($amount, 2);
-
-        // Indian digit grouping (lakh/crore) for whole rupee amounts.
+        // Indian digit grouping (lakh/crore); paise shown only when present.
         if ($isWhole) {
             $number = format_indian_number($rounded);
+        } else {
+            [$int, $paise] = explode('.', number_format(abs($amount), 2, '.', ''));
+            $number        = ($amount < 0 ? '-' : '') . format_indian_number($int) . '.' . $paise;
         }
 
         return $withSymbol ? '₹' . $number : $number;

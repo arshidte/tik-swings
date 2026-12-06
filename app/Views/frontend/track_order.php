@@ -35,8 +35,11 @@
                 <div class="card p-6 mb-6">
                     <h2 class="font-display text-lg mb-3">Shipment</h2>
                     <p class="text-sm"><?= esc(courier_label($shipment['carrier'])) ?></p>
-                    <p class="text-sm text-muted mb-4">Tracking #: <?= esc($shipment['tracking_number']) ?></p>
-                    <a href="<?= esc(courier_tracking_url($shipment['carrier']), 'attr') ?>" target="_blank" rel="noopener" class="btn-outline btn-block">Track with courier</a>
+                    <?php if ($shipment['carrier'] !== 'a1parcel'): // A1's box lists it with a copy button ?>
+                        <p class="text-sm text-muted">Tracking #: <?= esc($shipment['tracking_number']) ?></p>
+                    <?php endif ?>
+                    <div class="mt-4"></div>
+                    <?= view('components/courier_track', ['shipment' => $shipment, 'showMobile' => false]) ?>
                 </div>
             <?php endif ?>
 

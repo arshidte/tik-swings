@@ -85,8 +85,10 @@
     <?php endif ?>
 
     <div class="flex flex-wrap gap-3 justify-center mt-8">
-        <?php if (is_logged_in()): ?>
+        <?php if (is_logged_in() && ! empty($order['user_id'])): ?>
             <a href="<?= base_url('account/orders/' . $order['order_number']) ?>" class="btn-primary">Track your order</a>
+        <?php else: ?>
+            <a href="<?= base_url('track-order?order=' . rawurlencode($order['order_number'])) ?>" class="btn-primary">Track your order</a>
         <?php endif ?>
         <a href="<?= base_url('shop') ?>" class="btn-outline">Continue shopping</a>
     </div>

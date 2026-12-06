@@ -74,8 +74,15 @@ export function toast(message, type = 'success', timeout = 3500) {
   el.addEventListener('click', close);
 }
 
-export const money = (n) =>
-  '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+// Same rules as PHP price(): whole rupees without decimals, otherwise paise
+// shown, so the cart and checkout always show the same amount.
+export const money = (n) => {
+  const v = Number(n || 0);
+  const whole = Math.abs(v - Math.round(v)) < 0.005;
+  return '₹' + (whole
+    ? Math.round(v).toLocaleString('en-IN')
+    : v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+};
 
 // Reflect the cart item count in both header badges.
 export function setCartCount(count) {

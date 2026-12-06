@@ -12,7 +12,7 @@ class PaymentModel extends Model
     protected $returnType       = 'array';
     protected $allowedFields    = [
         'order_id', 'provider', 'provider_ref', 'provider_order', 'amount',
-        'currency', 'status', 'signature', 'payload',
+        'currency', 'status', 'signature', 'payload', 'refund_ref', 'refunded_at',
     ];
     protected $useTimestamps = true;
 }

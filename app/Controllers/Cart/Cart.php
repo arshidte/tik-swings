@@ -61,9 +61,13 @@ class Cart extends BaseController
             $snap = $this->cart->add($productId, $variantId, $quantity, is_array($options) ? $options : null, $addons);
             $this->cart->syncCount();
 
-            $added = 1 + count($addons);
+            $added   = 1 + count($addons);
+            $message = $added > 1 ? "Added {$added} items to your cart." : 'Added to your cart.';
+            if ($notices = $this->cart->notices()) {
+                $message = implode(' ', $notices);
+            }
 
-            return $this->jsonSuccess($added > 1 ? "Added {$added} items to your cart." : 'Added to your cart.', $snap);
+            return $this->jsonSuccess($message, $snap + ['limited' => (bool) $notices]);
         } catch (\RuntimeException $e) {
             return $this->jsonError($e->getMessage());
         } catch (\Throwable $e) {
@@ -83,7 +87,7 @@ class Cart extends BaseController
         $snap = $this->cart->updateQuantity($lineId, $quantity);
         $this->cart->syncCount();
 
-        return $this->jsonSuccess('', $snap);
+        return $this->jsonSuccess(implode(' ', $this->cart->notices()), $snap);
     }
 
     public function remove()

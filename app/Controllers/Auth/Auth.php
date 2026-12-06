@@ -3,6 +3,7 @@
 namespace App\Controllers\Auth;
 
 use App\Controllers\BaseController;
+use App\Models\AddressModel;
 use App\Models\UserModel;
 use App\Models\WishlistModel;
 use App\Services\CartService;
@@ -73,7 +74,7 @@ class Auth extends BaseController
         $rules = [
             'first_name' => 'required|max_length[80]',
             'email'      => 'required|valid_email|is_unique[users.email]',
-            'phone'      => 'permit_empty|min_length[10]|max_length[15]',
+            'phone'      => 'permit_empty|' . AddressModel::PHONE_RULE,
             'password'   => 'required|min_length[8]',
             'password_confirm' => 'required|matches[password]',
         ];
@@ -81,8 +82,11 @@ class Auth extends BaseController
             'email'    => ['is_unique' => 'An account with this email already exists.'],
             'password' => ['min_length' => 'Password must be at least 8 characters.'],
             'password_confirm' => ['matches' => 'Passwords do not match.'],
+            'phone'    => ['regex_match' => AddressModel::PHONE_MESSAGE],
         ];
-        if (! $this->validate($rules, $messages)) {
+        $post          = $this->request->getPost();
+        $post['phone'] = AddressModel::normalizePhone($post['phone'] ?? '');
+        if (! $this->validateData($post, $rules, $messages)) {
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
@@ -91,7 +95,7 @@ class Auth extends BaseController
             'first_name'    => $this->request->getPost('first_name'),
             'last_name'     => $this->request->getPost('last_name'),
             'email'         => strtolower(trim($this->request->getPost('email'))),
-            'phone'         => $this->request->getPost('phone'),
+            'phone'         => $post['phone'],
             'password_hash' => $users->hashPassword($this->request->getPost('password')),
             'role'          => 'customer',
             'status'        => 'active',

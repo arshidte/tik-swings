@@ -74,12 +74,19 @@ class Account extends BaseController
         }
 
         try {
-            (new OrderService())->updateStatus((int) $order['id'], 'cancelled', 'Cancelled by customer from account portal');
+            $refund = (new OrderService())->updateStatus((int) $order['id'], 'cancelled', 'Cancelled by customer from account portal')['refund'];
         } catch (\Throwable $e) {
-            return redirect()->back()->with('error', $e->getMessage());
+            log_message('error', 'Customer cancel of {n} failed: {m}', ['n' => $number, 'm' => $e->getMessage()]);
+
+            return redirect()->back()->with('error', 'We couldn’t cancel this order right now. Please try again in a few minutes, or contact us.');
         }
 
-        return redirect()->to(site_url('account/orders/' . $number))->with('success', 'Your order has been cancelled.');
+        $message = 'Your order has been cancelled.';
+        if ($refund) {
+            $message .= ' A refund of ' . price($refund['amount']) . ' has been sent to your original payment method; it usually reaches you in 5–7 working days.';
+        }
+
+        return redirect()->to(site_url('account/orders/' . $number))->with('success', $message);
     }
 
     public function addresses()
@@ -99,7 +106,7 @@ class Account extends BaseController
             'user_id'   => $this->uid(),
             'label'     => $this->request->getPost('label'),
             'full_name' => $this->request->getPost('full_name'),
-            'phone'     => $this->request->getPost('phone'),
+            'phone'     => AddressModel::normalizePhone($this->request->getPost('phone')),
             'line1'     => $this->request->getPost('line1'),
             'line2'     => $this->request->getPost('line2'),
             'city'      => $this->request->getPost('city'),
@@ -146,8 +153,15 @@ class Account extends BaseController
         $data  = [
             'first_name' => $this->request->getPost('first_name'),
             'last_name'  => $this->request->getPost('last_name'),
-            'phone'      => $this->request->getPost('phone'),
+            'phone'      => AddressModel::normalizePhone($this->request->getPost('phone')),
         ];
+        $rules = [
+            'first_name' => 'required|max_length[80]',
+            'phone'      => 'permit_empty|' . AddressModel::PHONE_RULE,
+        ];
+        if (! $this->validateData($data, $rules, ['phone' => ['regex_match' => AddressModel::PHONE_MESSAGE]])) {
+            return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
+        }
         $users->update($this->uid(), $data);
         session()->set('user_name', trim($data['first_name'] . ' ' . $data['last_name']));
 

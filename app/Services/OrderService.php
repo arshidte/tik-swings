@@ -9,6 +9,8 @@ use App\Models\OrderStatusHistoryModel;
 use App\Models\PaymentModel;
 use App\Models\ProductModel;
 use App\Models\ProductVariantModel;
+use App\Models\ShipmentModel;
+use App\Libraries\Payment\RazorpayPaymentService;
 
 /**
  * Order creation and lifecycle (§32, §33). Prices, stock and coupons are all
@@ -37,6 +39,13 @@ class OrderService
     public const UNPAID_HOLD_MINUTES = 30;
 
     /**
+     * Statuses in which courier details can be saved. Confirmed and processing
+     * orders are moved to shipped; later ones only have their details corrected.
+     * Pending (unpaid), cancelled and refunded orders can't be shipped.
+     */
+    public const SHIPPABLE_STATUSES = ['confirmed', 'processing', 'shipped', 'out_for_delivery', 'delivered'];
+
+    /**
      * Statuses an admin may move this order to. A cancelled order that was
      * nevertheless paid (a payment that arrived after its hold expired and the
      * items had sold out) can still be marked refunded.
@@ -50,6 +59,21 @@ class OrderService
         }
 
         return self::ALLOWED_TRANSITIONS[$order['status']] ?? [];
+    }
+
+    /**
+     * When an unpaid online order's stock hold ends, as a Unix time, or null
+     * when the order can't be paid now (already paid, cancelled, cash on
+     * delivery, or the hold has run out).
+     */
+    public static function payableUntil(array $order): ?int
+    {
+        if ($order['status'] !== 'pending' || $order['payment_status'] !== 'pending' || $order['payment_method'] === 'cod') {
+            return null;
+        }
+        $until = strtotime($order['created_at']) + self::UNPAID_HOLD_MINUTES * 60;
+
+        return $until > time() ? $until : null;
     }
 
     /**
@@ -80,6 +104,7 @@ class OrderService
                 continue;
             }
             $this->restoreStock((int) $id);
+            $this->releaseCoupon((int) $id);
             $this->addHistory((int) $id, 'cancelled', "Payment not completed within {$minutes} minutes; items released back to stock.");
             $db->transComplete();
 
@@ -350,6 +375,10 @@ class OrderService
             return false;
         }
 
+        if ($expired && $reserved) {
+            $this->reclaimCoupon($order);
+        }
+
         (new PaymentModel())->where('order_id', $orderId)->set([
             'status'       => 'captured',
             'provider_ref' => $providerRef,
@@ -431,9 +460,19 @@ class OrderService
 
     /**
      * Update order status following an explicit state machine (F-005).
-     * Restores stock atomically if transitioning to cancelled/refunded.
+     *
+     * Cancelling or refunding a paid order refunds the payment at the gateway
+     * first; if that fails, nothing changes and the error is thrown. The
+     * order's coupon use is given back, and its stock is restored unless it
+     * was delivered (delivered goods are restocked by hand when they come back).
+     *
+     * @return array{refund: array{id: string, amount: float}|null, manual_refund: bool, stock_kept: bool}
+     *         refund: the gateway refund made, if any; manual_refund: a paid
+     *         order with no online payment was marked refunded, so the money
+     *         must be returned by hand; stock_kept: a delivered order was
+     *         closed without restocking. The last two are for the admin only.
      */
-    public function updateStatus(int $orderId, string $status, ?string $note = null, ?int $adminId = null): void
+    public function updateStatus(int $orderId, string $status, ?string $note = null, ?int $adminId = null): array
     {
         $orders = new OrderModel();
         $order  = $orders->find($orderId);
@@ -441,9 +480,10 @@ class OrderService
             throw new \RuntimeException('Order not found.');
         }
 
+        $result        = ['refund' => null, 'manual_refund' => false, 'stock_kept' => false];
         $currentStatus = $order['status'];
         if ($currentStatus === $status) {
-            return;
+            return $result;
         }
 
         $allowed = self::nextStatuses($order);
@@ -451,17 +491,38 @@ class OrderService
             throw new \DomainException("Cannot change order status from '{$currentStatus}' to '{$status}'.");
         }
 
+        $closing = in_array($status, ['cancelled', 'refunded'], true);
+        $refund  = null;
+        $notes   = $note !== null && $note !== '' ? [$note] : [];
+
+        // Return the money before touching the order: a failed refund leaves
+        // the order exactly as it was.
+        if ($closing && $order['payment_status'] === 'paid') {
+            helper('format');
+            // Customers see these notes in their order history.
+            $refund = $this->refundPayment($order);
+            if ($refund) {
+                $notes[] = 'Refund ' . $refund['id'] . ' of ' . price($refund['amount']) . ' issued to the original payment method.';
+            } else {
+                $result['manual_refund'] = true;
+            }
+        }
+
         $db = db_connect();
         $db->transStart();
 
         $updateData = ['status' => $status];
 
-        // Stock recovery for cancelled or refunded orders (F-005)
-        if (in_array($status, ['cancelled', 'refunded'], true)) {
+        if ($closing) {
             if ((int) ($order['stock_restored'] ?? 0) === 0) {
-                $this->restoreStock($orderId);
-                $updateData['stock_restored'] = 1;
+                if ($currentStatus === 'delivered') {
+                    $result['stock_kept'] = true;
+                } else {
+                    $this->restoreStock($orderId);
+                    $updateData['stock_restored'] = 1;
+                }
             }
+            $this->releaseCoupon($orderId);
 
             if ($order['payment_status'] === 'paid') {
                 $updateData['payment_status'] = 'refunded';
@@ -470,12 +531,143 @@ class OrderService
         }
 
         $orders->update($orderId, $updateData);
-        $this->addHistory($orderId, $status, $note, $adminId);
+        $this->addHistory($orderId, $status, $notes ? implode(' ', $notes) : null, $adminId);
 
         $db->transComplete();
         if ($db->transStatus() === false) {
+            if ($refund) {
+                log_message('critical', 'Order {id}: refund {r} was issued but the status change to {s} failed to save.', ['id' => $orderId, 'r' => $refund['id'], 's' => $status]);
+            }
             throw new \RuntimeException('Failed to update order status.');
         }
+
+        return ['refund' => $refund] + $result;
+    }
+
+    /**
+     * Refund an order's online payment in full and record it on the payment
+     * row straight away, so a retry never refunds twice.
+     *
+     * @return array{id: string, amount: float}|null null when there is no
+     *         online payment to refund (e.g. cash on delivery)
+     *
+     * @throws \RuntimeException when the gateway refund fails
+     */
+    private function refundPayment(array $order): ?array
+    {
+        $payments = new PaymentModel();
+        $payment  = $payments->where('order_id', $order['id'])->first();
+
+        if ($payment && ! empty($payment['refund_ref'])) {
+            return ['id' => $payment['refund_ref'], 'amount' => (float) $order['total']];
+        }
+        if (! $payment || $order['payment_method'] !== 'razorpay' || empty($payment['provider_ref'])) {
+            return null;
+        }
+
+        try {
+            $refund = (new RazorpayPaymentService())->refund((string) $payment['provider_ref'], (string) $order['order_number']);
+        } catch (\RuntimeException $e) {
+            throw new \RuntimeException('The payment could not be refunded, so the order was not changed. ' . $e->getMessage(), 0, $e);
+        }
+
+        $payments->update($payment['id'], ['refund_ref' => $refund['id'], 'refunded_at' => date('Y-m-d H:i:s')]);
+
+        return ['id' => $refund['id'], 'amount' => $refund['amount'] / 100];
+    }
+
+    /**
+     * Give back the coupon use an order took, so a cancelled order doesn't
+     * count against the coupon's usage limit. Safe to call more than once.
+     */
+    private function releaseCoupon(int $orderId): void
+    {
+        $db = db_connect();
+        foreach ($db->table('coupon_usages')->where('order_id', $orderId)->get()->getResultArray() as $usage) {
+            $db->table('coupon_usages')->where('id', $usage['id'])->delete();
+            if ($db->affectedRows() > 0) {
+                $db->table('coupons')->set('used_count', 'GREATEST(used_count - 1, 0)', false)
+                    ->where('id', $usage['coupon_id'])->update();
+            }
+        }
+    }
+
+    /**
+     * Count an order's coupon again after releaseCoupon() (a payment that
+     * arrived after the unpaid hold expired). The usage limit is not checked:
+     * the customer has already paid the discounted price.
+     */
+    private function reclaimCoupon(array $order): void
+    {
+        if (empty($order['coupon_code'])) {
+            return;
+        }
+        $db = db_connect();
+        if ($db->table('coupon_usages')->where('order_id', $order['id'])->countAllResults() > 0) {
+            return;
+        }
+        $coupon = $db->table('coupons')->where('code', $order['coupon_code'])->get()->getRowArray();
+        if (! $coupon) {
+            return;
+        }
+        $db->table('coupons')->set('used_count', 'used_count + 1', false)->where('id', $coupon['id'])->update();
+        $db->table('coupon_usages')->insert([
+            'coupon_id'  => $coupon['id'],
+            'user_id'    => $order['user_id'],
+            'order_id'   => $order['id'],
+            'discount'   => $order['discount'],
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    /**
+     * Save courier details and mark the order shipped, in one step.
+     *
+     * A confirmed order is moved through processing first, so the admin
+     * doesn't have to change the status separately before dispatching. On an
+     * order that is already shipped (or further), only the courier details are
+     * corrected and the status is left alone. Nothing is saved if the order
+     * can't be shipped.
+     *
+     * @return bool true only when this call moved the order to shipped (the
+     *              first dispatch), so callers can fire one-time side effects (e.g. SMS)
+     *
+     * @throws \DomainException when the order is unpaid, cancelled or refunded
+     */
+    public function ship(int $orderId, string $carrier, string $trackingNumber, string $mobile, ?int $adminId = null): bool
+    {
+        helper('format');
+
+        $order = (new OrderModel())->find($orderId);
+        if (! $order) {
+            throw new \RuntimeException('Order not found.');
+        }
+
+        $status = $order['status'];
+        if (! in_array($status, self::SHIPPABLE_STATUSES, true)) {
+            throw new \DomainException('This order is ' . strtolower(order_status_label($status)) . ', so it can’t be shipped.');
+        }
+
+        $dispatching = in_array($status, ['confirmed', 'processing'], true);
+
+        $db = db_connect();
+        $db->transStart();
+
+        (new ShipmentModel())->saveForOrder($orderId, $carrier, $trackingNumber, $mobile);
+
+        if ($status === 'confirmed') {
+            $this->updateStatus($orderId, 'processing', null, $adminId);
+        }
+        if ($dispatching) {
+            $this->updateStatus($orderId, 'shipped', 'Shipped via ' . courier_label($carrier) . ', tracking #' . $trackingNumber, $adminId);
+        }
+
+        $db->transComplete();
+        if ($db->transStatus() === false) {
+            throw new \RuntimeException('Failed to save shipping details.');
+        }
+
+        return $dispatching;
     }
 
     /**

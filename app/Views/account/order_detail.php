@@ -14,6 +14,19 @@ $ship = $order['shipping_address'] ? json_decode($order['shipping_address'], tru
         <span class="badge <?= order_status_class($order['status']) ?> text-sm px-3 py-1.5"><?= order_status_label($order['status']) ?></span>
     </div>
 
+    <?php if (session('success')): ?><div role="status" class="rounded-md bg-success/10 text-success px-4 py-3 text-sm mb-6"><?= esc(session('success')) ?></div><?php endif ?>
+    <?php if (session('error')): ?><div role="alert" class="rounded-md bg-danger/10 text-danger px-4 py-3 text-sm mb-6"><?= esc(session('error')) ?></div><?php endif ?>
+
+    <?php if ($payBy = \App\Services\OrderService::payableUntil($order)): ?>
+        <div class="card p-5 mb-8 flex flex-wrap items-center justify-between gap-4 border-wood/40">
+            <div>
+                <p class="font-medium">Payment pending</p>
+                <p class="text-sm text-muted">We’re holding your items until <?= esc(date('g:i A', $payBy)) ?>. Pay before then to confirm your order.</p>
+            </div>
+            <a href="<?= base_url('checkout/pay/' . $order['order_number']) ?>" class="btn-primary">Pay <?= price($order['total']) ?> now</a>
+        </div>
+    <?php endif ?>
+
     <div class="lg:grid lg:grid-cols-[1fr_340px] lg:gap-10 items-start">
         <div class="space-y-8">
             <!-- Status timeline -->
@@ -69,9 +82,12 @@ $ship = $order['shipping_address'] ? json_decode($order['shipping_address'], tru
                 <div class="card p-6">
                     <h2 class="font-display text-lg mb-3">Track your order</h2>
                     <p class="text-sm"><?= esc(courier_label($shipment['carrier'])) ?></p>
-                    <p class="text-sm text-muted">Tracking #: <?= esc($shipment['tracking_number']) ?></p>
-                    <p class="text-sm text-muted mb-4">Mobile: <?= esc($shipment['mobile']) ?></p>
-                    <a href="<?= esc(courier_tracking_url($shipment['carrier']), 'attr') ?>" target="_blank" rel="noopener" class="btn-outline btn-block">Track your order</a>
+                    <?php if ($shipment['carrier'] !== 'a1parcel'): // A1's box lists these with copy buttons ?>
+                        <p class="text-sm text-muted">Tracking #: <?= esc($shipment['tracking_number']) ?></p>
+                        <p class="text-sm text-muted">Mobile: <?= esc($shipment['mobile']) ?></p>
+                    <?php endif ?>
+                    <div class="mt-4"></div>
+                    <?= view('components/courier_track', ['shipment' => $shipment, 'showMobile' => true, 'label' => 'Track with courier']) ?>
                 </div>
             <?php endif ?>
 

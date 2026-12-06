@@ -154,3 +154,15 @@ function initNewsletter() {
     btn.textContent = original;
   });
 }
+
+// Copy buttons: <button data-copy="text">. Shows "Copied" briefly.
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-copy]');
+  if (!btn) return;
+  try {
+    await navigator.clipboard.writeText(btn.dataset.copy);
+    const was = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = was; }, 1500);
+  } catch (_) { /* clipboard blocked: the number is on screen to copy by hand */ }
+});

@@ -4,7 +4,7 @@
 <div class="grid lg:grid-cols-3 gap-6 items-start">
     <div class="lg:col-span-2 bg-surface rounded-lg border border-line overflow-hidden">
         <table class="w-full text-sm">
-            <thead class="bg-sand/50 text-left text-muted"><tr><th class="px-4 py-3 font-medium">Code</th><th class="px-4 py-3 font-medium">Value</th><th class="px-4 py-3 font-medium">Min order</th><th class="px-4 py-3 font-medium">Used</th><th class="px-4 py-3 font-medium">Status</th></tr></thead>
+            <thead class="bg-sand/50 text-left text-muted"><tr><th class="px-4 py-3 font-medium">Code</th><th class="px-4 py-3 font-medium">Value</th><th class="px-4 py-3 font-medium">Min order</th><th class="px-4 py-3 font-medium">Used</th><th class="px-4 py-3 font-medium">Expires</th><th class="px-4 py-3 font-medium">Status</th></tr></thead>
             <tbody class="divide-y divide-line">
                 <?php foreach ($coupons as $c): ?>
                     <tr class="hover:bg-sand/30">
@@ -12,10 +12,22 @@
                         <td class="px-4 py-3"><?= $c['type'] === 'percent' ? (int) $c['value'] . '%' : price($c['value']) ?></td>
                         <td class="px-4 py-3 tabular-nums"><?= price($c['min_order']) ?></td>
                         <td class="px-4 py-3 tabular-nums"><?= (int) $c['used_count'] ?><?= $c['usage_limit'] ? ' / ' . (int) $c['usage_limit'] : '' ?></td>
-                        <td class="px-4 py-3"><span class="badge <?= $c['status'] === 'active' ? 'bg-success/10 text-success' : 'bg-sand text-wood-dark' ?>"><?= esc($c['status']) ?></span></td>
+                        <?php
+                        // What a customer would get today, not just the on/off switch.
+                        $now   = date('Y-m-d H:i:s');
+                        $state = match (true) {
+                            $c['status'] !== 'active'                                                       => 'inactive',
+                            ! empty($c['expires_at']) && $c['expires_at'] < $now                            => 'expired',
+                            $c['usage_limit'] !== null && (int) $c['used_count'] >= (int) $c['usage_limit'] => 'used up',
+                            ! empty($c['starts_at']) && $c['starts_at'] > $now                              => 'scheduled',
+                            default                                                                         => 'active',
+                        };
+                        ?>
+                        <td class="px-4 py-3 tabular-nums whitespace-nowrap"><?= ! empty($c['expires_at']) ? esc(date('M j, Y', strtotime($c['expires_at']))) : '<span class="text-muted">Never</span>' ?></td>
+                        <td class="px-4 py-3"><span class="badge <?= $state === 'active' ? 'bg-success/10 text-success' : ($state === 'scheduled' ? 'bg-sand text-wood-dark' : 'bg-danger/10 text-danger') ?>"><?= esc($state) ?></span></td>
                     </tr>
                 <?php endforeach ?>
-                <?php if (empty($coupons)): ?><tr><td colspan="5" class="px-4 py-8 text-center text-muted">No coupons yet.</td></tr><?php endif ?>
+                <?php if (empty($coupons)): ?><tr><td colspan="6" class="px-4 py-8 text-center text-muted">No coupons yet.</td></tr><?php endif ?>
             </tbody>
         </table>
         <?php if ($pager->getPageCount() > 1): ?><div class="p-4 border-t border-line"><?= $pager->links('default', 'swing_pager') ?></div><?php endif ?>

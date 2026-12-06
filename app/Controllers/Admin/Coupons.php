@@ -30,11 +30,25 @@ class Coupons extends BaseController
             'min_order'    => (float) $this->request->getPost('min_order'),
             'max_discount' => $this->request->getPost('max_discount') ?: null,
             'usage_limit'  => $this->request->getPost('usage_limit') ?: null,
-            'expires_at'   => $this->request->getPost('expires_at') ?: null,
+            // The date picker gives a day; the coupon works until the end of it.
+            'expires_at'   => ($d = $this->request->getPost('expires_at')) ? $d . ' 23:59:59' : null,
             'status'       => $this->request->getPost('status') ?: 'active',
         ];
-        if (! $this->validate(['code' => 'required', 'value' => 'required|numeric'])) {
-            return redirect()->back()->withInput()->with('error', 'Code and value are required.');
+        $rules = [
+            'expires_at' => 'permit_empty|valid_date[Y-m-d H:i:s]',
+            'code'  => 'required|max_length[40]|is_unique[coupons.code]',
+            'value' => 'required|numeric|greater_than[0]' . ($data['type'] === 'percent' ? '|less_than_equal_to[100]' : ''),
+        ];
+        $messages = [
+            'code'  => ['required' => 'Enter a coupon code.', 'is_unique' => 'A coupon with code ' . $data['code'] . ' already exists.'],
+            'value' => [
+                'required'              => 'Enter a discount value.',
+                'greater_than'          => 'The discount must be more than 0.',
+                'less_than_equal_to'    => 'A percentage discount can’t be more than 100%.',
+            ],
+        ];
+        if (! $this->validateData($data, $rules, $messages)) {
+            return redirect()->back()->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
         $model->insert($data);
 

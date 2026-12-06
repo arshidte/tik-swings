@@ -96,6 +96,7 @@ $isActive    = static fn (string $p): string => str_starts_with($currentPath, $p
                 <li><a href="<?= base_url('journal') ?>" class="block py-3 text-lg">Journal</a></li>
                 <li><a href="<?= base_url('about') ?>" class="block py-3 text-lg">About</a></li>
                 <li><a href="<?= base_url('contact') ?>" class="block py-3 text-lg">Contact</a></li>
+                <li><a href="<?= base_url('track-order') ?>" class="block py-3 text-lg">Track Order</a></li>
                 <li><a href="<?= base_url('account') ?>" class="block py-3 text-lg">My Account</a></li>
             </ul>
         </div>

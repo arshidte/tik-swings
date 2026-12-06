@@ -58,6 +58,7 @@ $routes->group('checkout', static function ($routes) {
     $routes->get('/', 'Checkout\Checkout::index');
     $routes->post('place', 'Checkout\Checkout::place');
     $routes->post('payment/verify', 'Checkout\Checkout::verifyPayment');
+    $routes->get('pay/(:segment)', 'Checkout\Checkout::pay/$1'); // "Pay now" for an unpaid order
     $routes->get('confirmation/(:segment)', 'Checkout\Checkout::confirmation/$1');
     $routes->post('claim-account', 'Checkout\Checkout::claimAccount'); // post-purchase sign-up
 });

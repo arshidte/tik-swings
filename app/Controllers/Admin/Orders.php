@@ -70,10 +70,14 @@ class Orders extends BaseController
             return redirect()->back()->with('error', 'Courier, tracking number and mobile are all required.');
         }
 
-        (new ShipmentModel())->saveForOrder($id, $carrier, $trackingNumber, $mobile);
-        (new OrderService())->updateStatus($id, 'shipped', 'Shipped via ' . courier_label($carrier) . ', tracking #' . $trackingNumber, (int) session()->get('user_id'));
+        try {
+            $dispatched = (new OrderService())->ship($id, $carrier, $trackingNumber, $mobile, (int) session()->get('user_id'));
+        } catch (\DomainException|\RuntimeException $e) {
+            return redirect()->back()->withInput()->with('error', $e->getMessage());
+        }
 
-        return redirect()->to(site_url('admin/orders/' . $id))->with('success', 'Shipping details saved.');
+        return redirect()->to(site_url('admin/orders/' . $id))
+            ->with('success', $dispatched ? 'Shipping details saved and order marked shipped.' : 'Shipping details updated.');
     }
 
     public function updateStatus(int $id)
@@ -82,11 +86,22 @@ class Orders extends BaseController
         $note   = (string) $this->request->getPost('note');
 
         try {
-            (new OrderService())->updateStatus($id, $status, $note ?: null, (int) session()->get('user_id'));
+            $result = (new OrderService())->updateStatus($id, $status, $note ?: null, (int) session()->get('user_id'));
         } catch (\DomainException|\RuntimeException $e) {
             return redirect()->back()->with('error', $e->getMessage());
         }
 
-        return redirect()->to(site_url('admin/orders/' . $id))->with('success', 'Order status updated.');
+        $message = 'Order status updated.';
+        if ($refund = $result['refund']) {
+            $message .= ' Refund ' . $refund['id'] . ' of ' . price($refund['amount']) . ' issued through Razorpay.';
+        }
+        if ($result['manual_refund']) {
+            $message .= ' This order had no online payment to refund: return the money to the customer yourself.';
+        }
+        if ($result['stock_kept']) {
+            $message .= ' Stock was not restored because the order had been delivered: add the items back once they are returned.';
+        }
+
+        return redirect()->to(site_url('admin/orders/' . $id))->with('success', $message);
     }
 }

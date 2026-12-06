@@ -22,6 +22,9 @@ class CartService
     private ProductVariantModel $variants;
     private $session;
 
+    /** Messages for the customer about quantities lowered to the stock left. */
+    private array $notices = [];
+
     public function __construct()
     {
         $this->items    = new CartItemModel();
@@ -35,6 +38,28 @@ class CartService
         $id = $this->session->get('user_id');
 
         return $id ? (int) $id : null;
+    }
+
+    /** @return list<string> */
+    public function notices(): array
+    {
+        return $this->notices;
+    }
+
+    /**
+     * Lower a wanted quantity to the stock left (made-to-order items, which
+     * have no stock count, are not limited) and say so to the customer.
+     */
+    private function limitToStock(int $wanted, int $stock, int $had, string $name): int
+    {
+        if ($stock <= 0 || $wanted <= $stock) {
+            return $wanted;
+        }
+        $this->notices[] = $had >= $stock
+            ? 'You already have all ' . $stock . ' of “' . $name . '” we have in stock in your cart.'
+            : 'Only ' . $stock . ' of “' . $name . '” in stock, so your cart has ' . $stock . '.';
+
+        return $stock;
     }
 
     // ------------------------------------------------------------------ add
@@ -64,7 +89,7 @@ class CartService
         $db = db_connect();
         $db->transStart();
         foreach ($lines as $line) {
-            $this->writeLine($line['product_id'], $line['variant_id'], $line['stock'], $quantity, $line['options']);
+            $this->writeLine($line['product_id'], $line['variant_id'], $line['stock'], $quantity, $line['options'], $line['name']);
         }
         $db->transComplete();
 
@@ -74,7 +99,7 @@ class CartService
     /**
      * Validate a product/variant pair and resolve its default variant + stock.
      *
-     * @return array{product_id: int, variant_id: ?int, stock: int}
+     * @return array{product_id: int, variant_id: ?int, stock: int, name: string}
      */
     private function resolveLine(int $productId, ?int $variantId, bool $isAddon): array
     {
@@ -104,21 +129,19 @@ class CartService
             throw new \RuntimeException($product['name'] . ' is out of stock.');
         }
 
-        return ['product_id' => $productId, 'variant_id' => $variantId, 'stock' => $stock];
+        return ['product_id' => $productId, 'variant_id' => $variantId, 'stock' => $stock, 'name' => (string) $product['name']];
     }
 
     /** Insert or top-up a single cart line (DB for users, session for guests). */
-    private function writeLine(int $productId, ?int $variantId, int $stock, int $quantity, ?array $options): void
+    private function writeLine(int $productId, ?int $variantId, int $stock, int $quantity, ?array $options, string $name): void
     {
         if ($this->userId()) {
             $existing = $this->items->where('user_id', $this->userId())
                 ->where('product_id', $productId)
                 ->where('variant_id', $variantId)
                 ->first();
-            $newQty = ($existing ? (int) $existing['quantity'] : 0) + $quantity;
-            if ($stock > 0 && $newQty > $stock) {
-                $newQty = $stock;
-            }
+            $had    = $existing ? (int) $existing['quantity'] : 0;
+            $newQty = $this->limitToStock($had + $quantity, $stock, $had, $name);
             if ($existing) {
                 $this->items->update($existing['id'], ['quantity' => $newQty, 'options' => $options ? json_encode($options) : null]);
             } else {
@@ -131,10 +154,7 @@ class CartService
             $cart = $this->session->get('cart') ?? [];
             $key  = $productId . ':' . ($variantId ?? 0) . ':' . md5(json_encode($options ?? []));
             $cur  = $cart[$key]['quantity'] ?? 0;
-            $qty  = $cur + $quantity;
-            if ($stock > 0 && $qty > $stock) {
-                $qty = $stock;
-            }
+            $qty  = $this->limitToStock($cur + $quantity, $stock, $cur, $name);
             $cart[$key] = [
                 'product_id' => $productId, 'variant_id' => $variantId,
                 'quantity' => $qty, 'options' => $options,
@@ -155,7 +175,7 @@ class CartService
                     $this->items->delete($row['id']);
                 } else {
                     $stock = $this->lineStock($row['product_id'], $row['variant_id']);
-                    $this->items->update($row['id'], ['quantity' => $stock > 0 ? min($quantity, $stock) : $quantity]);
+                    $this->items->update($row['id'], ['quantity' => $this->limitToStock($quantity, $stock, 0, $this->productName($row['product_id']))]);
                 }
             }
         } else {
@@ -164,8 +184,8 @@ class CartService
                 if ($quantity === 0) {
                     unset($cart[$lineId]);
                 } else {
-                    $stock                    = $this->lineStock($cart[$lineId]['product_id'], $cart[$lineId]['variant_id']);
-                    $cart[$lineId]['quantity'] = $stock > 0 ? min($quantity, $stock) : $quantity;
+                    $stock                     = $this->lineStock($cart[$lineId]['product_id'], $cart[$lineId]['variant_id']);
+                    $cart[$lineId]['quantity'] = $this->limitToStock($quantity, $stock, 0, $this->productName($cart[$lineId]['product_id']));
                 }
                 $this->session->set('cart', $cart);
             }
@@ -197,6 +217,12 @@ class CartService
         }
         $this->session->remove('cart');
         $this->session->remove('coupon');
+        $this->session->set('cart_count', 0); // header badge reads this
+    }
+
+    private function productName(int $productId): string
+    {
+        return (string) ($this->products->find($productId)['name'] ?? 'this item');
     }
 
     private function lineStock(int $productId, ?int $variantId): int

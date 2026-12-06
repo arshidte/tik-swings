@@ -44,6 +44,7 @@ if (page) {
     if (e.target.closest('[data-qty-inc]')) {
       const res = await postJSON('cart/update', { item_id: id, quantity: qty + 1 });
       if (res.success) applySnapshot(res.data);
+      if (res.success && res.message) toast(res.message, 'info', 6000); // limited to stock
     } else if (e.target.closest('[data-qty-dec]')) {
       const res = await postJSON('cart/update', { item_id: id, quantity: qty - 1 });
       if (res.success) applySnapshot(res.data);

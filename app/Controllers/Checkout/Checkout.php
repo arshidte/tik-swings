@@ -51,7 +51,7 @@ class Checkout extends BaseController
     {
         $rules = [
             'full_name' => 'required|max_length[120]',
-            'phone'     => 'required|min_length[10]|max_length[15]',
+            'phone'     => 'required|' . AddressModel::PHONE_RULE,
             'email'     => 'required|valid_email',
             'line1'     => 'required|max_length[190]',
             'city'      => 'required|max_length[80]',
@@ -61,7 +61,12 @@ class Checkout extends BaseController
         ];
         $post            = $this->request->getPost();
         $post['pincode'] = AddressModel::normalizePincode($post['pincode'] ?? '');
-        if (! $this->validateData($post, $rules, ['pincode' => ['regex_match' => AddressModel::PINCODE_MESSAGE]])) {
+        $post['phone']   = AddressModel::normalizePhone($post['phone'] ?? '');
+        $messages        = [
+            'pincode' => ['regex_match' => AddressModel::PINCODE_MESSAGE],
+            'phone'   => ['regex_match' => AddressModel::PHONE_MESSAGE],
+        ];
+        if (! $this->validateData($post, $rules, $messages)) {
             return redirect()->back()->withInput()->with('errors', $this->validator->getErrors());
         }
 
@@ -72,7 +77,7 @@ class Checkout extends BaseController
 
         $shipping = [
             'full_name' => $this->request->getPost('full_name'),
-            'phone'     => $this->request->getPost('phone'),
+            'phone'     => $post['phone'],
             'line1'     => $this->request->getPost('line1'),
             'line2'     => $this->request->getPost('line2'),
             'city'      => $this->request->getPost('city'),
@@ -125,26 +130,7 @@ class Checkout extends BaseController
 
         // Online payment: hand off to the gateway (intent).
         if ($method->isOnline()) {
-            session()->set('pending_order', $order['order_number']);
-            try {
-                $intent = $method->createIntent($order);
-                // F-002: Persist gateway order ID with payment record immediately
-                if (! empty($intent['gateway_order_id'])) {
-                    (new \App\Models\PaymentModel())->where('order_id', $order['id'])
-                        ->set(['provider_order' => $intent['gateway_order_id']])->update();
-                }
-            } catch (\RuntimeException $e) {
-                session()->remove('pending_order');
-
-                return redirect()->to(site_url('checkout'))->with('error', $e->getMessage());
-            }
-
-            return view('checkout/pay', [
-                'meta'      => ['title' => 'Complete Payment — ' . store_name()],
-                'order'     => $order,
-                'intent'    => $intent,
-                'holdUntil' => strtotime($order['created_at']) + OrderService::UNPAID_HOLD_MINUTES * 60,
-            ]);
+            return $this->paymentPage($order, $method, site_url('checkout'));
         }
 
         // Offline (COD): confirm immediately and clear the cart. The SMS goes out
@@ -155,6 +141,68 @@ class Checkout extends BaseController
         (new CartService())->clear();
 
         return redirect()->to(site_url('checkout/confirmation/' . $order['order_number']));
+    }
+
+    /**
+     * Pay for an unpaid online order later ("Pay now" in the account), while
+     * its stock is still held.
+     */
+    public function pay(string $number)
+    {
+        $order = (new OrderModel())->findByNumber($number);
+        if (! $order || ! $this->ownsOrder($order)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+        $back = is_logged_in() && (int) $order['user_id'] === $this->uid()
+            ? site_url('account/orders/' . $order['order_number'])
+            : site_url('cart');
+
+        if ($order['payment_status'] === 'paid') {
+            return redirect()->to(site_url('checkout/confirmation/' . $order['order_number']));
+        }
+
+        // Releases this order too if its hold has run out.
+        (new OrderService())->releaseUnpaidOnlineOrders();
+        $order = (new OrderModel())->find((int) $order['id']);
+
+        $method = (new PaymentManager())->get((string) $order['payment_method']);
+        if ($order['status'] !== 'pending' || $order['payment_status'] !== 'pending' || ! $method || ! $method->isOnline()) {
+            $why = $order['status'] === 'cancelled'
+                ? 'This order was cancelled' . ((int) $order['stock_restored'] === 1 && $order['payment_status'] === 'pending'
+                    ? ' because it wasn’t paid within ' . OrderService::UNPAID_HOLD_MINUTES . ' minutes. Please place a new order.' : '.')
+                : 'This order can’t be paid online.';
+
+            return redirect()->to($back)->with('error', $why);
+        }
+
+        return $this->paymentPage($order, $method, $back);
+    }
+
+    /**
+     * Create a gateway payment for the order and show the pay page.
+     */
+    private function paymentPage(array $order, \App\Libraries\Payment\PaymentServiceInterface $method, string $onError)
+    {
+        session()->set('pending_order', $order['order_number']);
+        try {
+            $intent = $method->createIntent($order);
+            // F-002: Persist gateway order ID with payment record immediately
+            if (! empty($intent['gateway_order_id'])) {
+                (new \App\Models\PaymentModel())->where('order_id', $order['id'])
+                    ->set(['provider_order' => $intent['gateway_order_id']])->update();
+            }
+        } catch (\RuntimeException $e) {
+            session()->remove('pending_order');
+
+            return redirect()->to($onError)->with('error', $e->getMessage());
+        }
+
+        return view('checkout/pay', [
+            'meta'      => ['title' => 'Complete Payment — ' . store_name()],
+            'order'     => $order,
+            'intent'    => $intent,
+            'holdUntil' => strtotime($order['created_at']) + OrderService::UNPAID_HOLD_MINUTES * 60,
+        ]);
     }
 
     /**
@@ -228,6 +276,12 @@ class Checkout extends BaseController
         // Paid after the hold expired and the items sold out meanwhile: the
         // order stays cancelled and the admin refunds it (see OrderService::markPaid).
         if ((new OrderModel())->find((int) $order['id'])['status'] === 'cancelled') {
+            try {
+                (new OrderService())->updateStatus((int) $order['id'], 'refunded', 'Refunded automatically: the payment arrived after the items sold out.');
+            } catch (\RuntimeException $e) {
+                log_message('critical', 'Automatic refund for {n} failed, refund it by hand: {m}', ['n' => $order['order_number'], 'm' => $e->getMessage()]);
+            }
+
             return $this->jsonError('Your payment went through, but these items sold out while the payment window was open. We will refund the full amount; no action is needed from you.', 409);
         }
 

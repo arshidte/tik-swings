@@ -13,6 +13,9 @@
                             <div>
                                 <p class="font-medium"><?= esc($o['order_number']) ?></p>
                                 <p class="text-sm text-muted"><?= esc(date('F j, Y', strtotime($o['created_at']))) ?></p>
+                                <?php if ($payBy = \App\Services\OrderService::payableUntil($o)): ?>
+                                    <p class="text-sm text-wood font-medium mt-1">Payment pending · pay by <?= esc(date('g:i A', $payBy)) ?></p>
+                                <?php endif ?>
                             </div>
                             <div class="flex items-center gap-6">
                                 <span class="badge <?= order_status_class($o['status']) ?>"><?= order_status_label($o['status']) ?></span>

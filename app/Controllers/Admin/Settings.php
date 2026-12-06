@@ -15,6 +15,7 @@ class Settings extends BaseController
         'seo_title', 'seo_description',
         'hero_headline', 'hero_subtext', 'hero_cta_primary', 'hero_cta_secondary',
         'razorpay_key_id', 'razorpay_key_secret',
+        'order_notify_email',
     ];
 
     public function index(): string
@@ -27,9 +28,16 @@ class Settings extends BaseController
 
     public function save()
     {
+        // Who gets the "new order" email: one or more addresses, comma-separated.
+        $notify = preg_split('/[\s,;]+/', (string) $this->request->getPost('order_notify_email'), -1, PREG_SPLIT_NO_EMPTY);
+        $bad    = array_filter($notify, static fn ($a) => ! filter_var($a, FILTER_VALIDATE_EMAIL));
+        if ($bad) {
+            return redirect()->back()->withInput()->with('error', 'Not a valid email address for order notifications: ' . implode(', ', $bad) . '. Nothing was saved.');
+        }
+
         $model = new SettingModel();
         foreach ($this->fields as $key) {
-            $val = $this->request->getPost($key);
+            $val = $key === 'order_notify_email' ? implode(', ', array_unique($notify)) : $this->request->getPost($key);
             if ($val !== null) {
                 // F-010: Protect secret from accidental blanking
                 if ($key === 'razorpay_key_secret' && trim((string) $val) === '') {

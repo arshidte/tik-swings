@@ -9,6 +9,7 @@ use App\Models\OrderItemModel;
 use App\Models\OrderModel;
 use App\Models\UserModel;
 use App\Services\CartService;
+use App\Services\OrderMailer;
 use App\Services\OrderService;
 use App\Services\SmsService;
 
@@ -137,6 +138,7 @@ class Checkout extends BaseController
         // only when this request confirmed the order (not on a retry).
         if ((new OrderService())->confirmCod((int) $order['id'])) {
             (new SmsService())->sendForOrder('order_placed_cod', $order);
+            (new OrderMailer())->newOrderAfterResponse((int) $order['id']);
         }
         (new CartService())->clear();
 
@@ -287,9 +289,11 @@ class Checkout extends BaseController
 
         (new CartService())->clear();
 
-        // One confirmation SMS per order: only the request that marked it paid sends it.
+        // One confirmation SMS and store email per order: only the request
+        // that marked it paid sends them.
         if ($justPaid) {
             (new SmsService())->sendForOrder('order_confirmed', $order);
+            (new OrderMailer())->newOrderAfterResponse((int) $order['id']);
         }
 
         return $this->jsonSuccess('Payment successful.', ['redirect' => site_url('checkout/confirmation/' . $order['order_number'])]);

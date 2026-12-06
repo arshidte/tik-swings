@@ -9,9 +9,12 @@ $groups = [
     'SEO defaults' => ['seo_title', 'seo_description'],
     'Social links' => ['social_instagram', 'social_facebook', 'social_pinterest', 'social_youtube'],
     'Payments (Razorpay)' => ['razorpay_key_id', 'razorpay_key_secret'],
+    'Notifications' => ['order_notify_email'],
 ];
 $multiline = ['store_address', 'hero_subtext', 'seo_description'];
-$help = [];
+$help = [
+    'order_notify_email' => 'Gets an email for every confirmed order (paid online, or cash on delivery). Separate several addresses with commas; leave empty to turn it off.',
+];
 ?>
 <form method="post" action="<?= base_url('admin/settings/save') ?>" class="max-w-3xl space-y-6">
     <?= csrf_field() ?>
